@@ -4,9 +4,9 @@ This repository contains a Nix derivation for the legacy Barco ClickShare Linux 
 
 ## Architecture
 
-This package uses a "double-pinning" strategy:
-1. **Nixpkgs 19.09**: Used as the base environment (`stdenv`, `qt4`, `autoPatchelfHook`). This is the last stable release that easily supported Qt4.
-2. **Nixpkgs ~2014 (13.10/14.04)**: Used to fetch `ffmpeg_0_10` or `ffmpeg_1.x` to provide the required `libswscale.so.2`.
+This package uses a "pinning" strategy:
+1.  **Nixpkgs 19.09**: Used as the base environment (`stdenv`, `qt4`, `autoPatchelfHook`). This is the last stable release that easily supported Qt4.
+2.  **RPM Extraction**: We fetch `ffmpeg-libs-0.10.16` from an old CentOS 6 RPM to provide the exact `libswscale.so.2` and `libavutil.so.51` binaries required by the client. This avoids building ancient FFmpeg versions from source.
 
 ## Usage
 
@@ -30,8 +30,8 @@ To run the result:
 
 You can import this derivation directly into your Home Manager configuration.
 
-1. Clone this repository to a stable location (e.g., `~/Projects/barco-clickshare`).
-2. Add the following to your `home.nix`:
+1.  Clone this repository to a stable location (e.g., `~/Projects/barco-clickshare`).
+2.  Add the following to your `home.nix`:
 
 ```nix
 { config, pkgs, ... }:
@@ -78,9 +78,9 @@ If you use Nix Flakes, you can wrap this easily:
 
 ## Troubleshooting
 
-- **`libswscale.so.2` not found**: The binary is extremely old and strict about ABI versions. If you see this error, ensure the `pkgsOlder` pin in `default.nix` is working and fetching the correct FFmpeg version.
-- **Audio/PulseAudio issues**: The client uses `alsa-lib`. If audio sharing fails, check if `alsa-plugins` needs to be in the runtime path.
-- **Wayland**: This is an X11 application. It requires XWayland to function on Wayland compositors.
+-   **`libswscale.so.2` issues**: The binary is extremely old and strict about ABI versions. We extract this specific library from a CentOS 6 RPM to ensure compatibility.
+-   **Audio/PulseAudio**: The client uses `alsa-lib`. If audio sharing fails, check if `alsa-plugins` needs to be in the runtime path.
+-   **Wayland**: This is an X11 application. It requires XWayland to function on Wayland compositors.
 
 ## License
 

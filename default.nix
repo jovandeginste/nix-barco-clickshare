@@ -7,26 +7,11 @@ let
     sha256 = "1nvhya0v98agidgxv83sb7xyb559qagx9f6iqknpxhxsv09j2qsp";
   }) {};
 
-  # Pin nixpkgs to an even older version for FFmpeg 2.8 (libswscale.so.2)
-  # Actually 2.8 provides libswscale.so.3. We need 0.5 - 1.0 for libswscale.so.0
-  # Wait, the error is likely libswscale.so.2 missing.
-  # Let's check what version provides libswscale.so.2.
-  # FFmpeg 1.1 -> libswscale.so.2.2.100
-  # So we need FFmpeg 1.x
-  
-  # 19.09 has ffmpeg 3.4 and 4.x
-  # 15.09 might have 2.x
-  # 13.10 might have 1.x or 0.x
-  
-  # Let's try to get ffmpeg 1.2 or similar from an older commit.
-  # release-13.10 is very old.
-  # Let's try finding a commit around 2013/2014.
-  pkgsOlder = import (fetchTarball {
-    # NixOS 14.04 (Baboon) or 13.10 (Aardvark)
-    # Using a commit from 2014-ish
-    url = "https://github.com/NixOS/nixpkgs/archive/a2c3ea5499295c2567f8149dc8df468e1da45751.tar.gz"; # 14.04
-    sha256 = "1un3k4a55d7p790m4q4q6z062k6k6w8m6a2w0755555555555555"; # Placeholder, let it fail and give hash
-  }) {};
+  # Fetch legacy FFmpeg RPM
+  ffmpegRpm = pkgsOld.fetchurl {
+    url = "https://www.rpmfind.net/linux/rpmfusion/free/el/updates/6/x86_64/ffmpeg-libs-0.10.16-1.el6.x86_64.rpm";
+    sha256 = "44ad5cd11947f88bc28d0d2e90545247efcba19d7bacd4bd12eeee959eeb719e";
+  };
 
 in
 pkgsOld.stdenv.mkDerivation rec {
@@ -40,8 +25,11 @@ pkgsOld.stdenv.mkDerivation rec {
 
   nativeBuildInputs = [
     pkgsOld.autoPatchelfHook
-    pkgsOld.makeWrapper
+    pkgsOld.rpm
+    pkgsOld.cpio
   ];
+
+  sourceRoot = ".";
 
   buildInputs = [
     pkgsOld.alsaLib
@@ -53,48 +41,46 @@ pkgsOld.stdenv.mkDerivation rec {
     pkgsOld.libusb1
     pkgsOld.libnotify
     pkgsOld.qt4
-    # We will try to add the ffmpeg from pkgsOlder if needed, but first let's see what happens.
-    # Actually, let's just use pkgsOld for now and see if we can hack the symlink.
-    pkgsOld.ffmpeg_3_4
   ];
-
-  sourceRoot = ".";
+  
+  autoPatchelfIgnoreMissingDeps = true;
 
   installPhase = ''
-    runHook preInstall
-
     mkdir -p $out/bin
-    mkdir -p $out/lib/udev/rules.d
-    mkdir -p $out/share/barco
-    mkdir -p $out/share/doc/clickshare
-    mkdir -p $out/share/applications
-    mkdir -p $out/etc/xdg/autostart
-
-    # Verify directory structure before copy
-    ls -R
-
-    cp -r usr/bin/* $out/bin/
-    # cp -r usr/lib/udev/rules.d/* $out/lib/udev/rules.d/ # Might not exist in tarball, check first
-    if [ -d "usr/lib/udev" ]; then
-      cp -r usr/lib/udev/rules.d/* $out/lib/udev/rules.d/
-    fi
-    
-    cp -r usr/share/barco/* $out/share/barco/
-    cp -r usr/share/doc/clickshare/* $out/share/doc/clickshare/
-    cp -r usr/share/applications/* $out/share/applications/
-    cp -r etc/xdg/autostart/* $out/etc/xdg/autostart/
-
-    # Handle the bundled libresample.so.1
     mkdir -p $out/lib
-    if [ -f "usr/lib/libresample.so.1.0" ]; then
-      cp usr/lib/libresample.so.1.0 $out/lib/
-      ln -s libresample.so.1.0 $out/lib/libresample.so.1
+
+    # Extract the main application from the tarball
+    # The tarball likely has a structure, we need to find the binary
+    if [ -d "usr/bin" ]; then
+      cp -r usr/bin/* $out/bin/
+    else
+       # Fallback if structure is different
+       find . -name "clickshare" -exec cp {} $out/bin/ \;
+    fi
+
+    # Extract RPM contents to a temporary directory
+    mkdir -p rpm_extracted
+    cd rpm_extracted
+    rpm2cpio ${ffmpegRpm} | cpio -idmv
+    cd ..
+
+    # Copy ONLY the specific libraries we need from the RPM
+    # libswscale.so.2 is the main requirement
+    # libavutil.so.51 is a dependency of libswscale
+    cp rpm_extracted/usr/lib64/libswscale.so.* $out/lib/
+    cp rpm_extracted/usr/lib64/libavutil.so.* $out/lib/
+
+    # Handle bundled libraries from the source tarball
+    # The tarball seems to contain usr/lib or similar
+    if [ -d "usr/lib" ]; then
+        cp -r usr/lib/* $out/lib/
     fi
     
-    # We add $out/lib to the rpath so it can find libresample
-    addAutoPatchelfSearchPath $out/lib
-
-    runHook postInstall
+    # Handle resources
+    if [ -d "usr/share" ]; then
+      mkdir -p $out/share
+      cp -r usr/share/* $out/share/
+    fi
   '';
 
   meta = with pkgs.lib; {

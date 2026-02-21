@@ -16,3 +16,4 @@ result-*
 # Downloaded source
 work/
 *.tar.gz
+*.rpm
